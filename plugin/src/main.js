@@ -89,6 +89,7 @@ function writeSessionValue(key, value) {
 
 const incomingUrl = new URL(window.location.href);
 pluginAccessKey =
+  window.__FEISHU_DB_SYNC_ACCESS_KEY__ ??
   incomingUrl.searchParams.get("key") ??
   readSessionValue("feishuDbSyncAccessKey") ??
   "";

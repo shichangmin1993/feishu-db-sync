@@ -77,7 +77,7 @@ function hasApiAccess(request, url, accessKey) {
   );
 }
 
-async function servePluginAsset(pathname, response, pluginDirectory) {
+async function servePluginAsset(pathname, response, pluginDirectory, accessKey) {
   let relative;
   try {
     relative = decodeURIComponent(pathname.slice("/plugin/".length)) || "index.html";
@@ -99,8 +99,16 @@ async function servePluginAsset(pathname, response, pluginDirectory) {
     if (info.isDirectory()) {
       filePath = path.join(filePath, "index.html");
     }
-    const content = await readFile(filePath);
+    let content = await readFile(filePath);
     const extension = path.extname(filePath).toLowerCase();
+    if (extension === ".html" && accessKey) {
+      content = Buffer.from(
+        content
+          .toString("utf8")
+          .replaceAll("__PLUGIN_ACCESS_KEY__", accessKey),
+        "utf8",
+      );
+    }
     response.writeHead(200, {
       "content-type": CONTENT_TYPES[extension] ?? "application/octet-stream",
       "cache-control":
@@ -305,7 +313,7 @@ export function startApiServer({
         return;
       }
       if (request.method === "GET" && pathname.startsWith("/plugin/")) {
-        await servePluginAsset(pathname, response, pluginDirectory);
+        await servePluginAsset(pathname, response, pluginDirectory, accessKey);
         return;
       }
       sendJson(response, 404, { error: "not_found" });
