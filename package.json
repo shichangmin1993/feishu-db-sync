@@ -1,0 +1,27 @@
+{
+  "name": "feishu-db-sync",
+  "version": "0.1.0",
+  "description": "Schedule one-way database-to-Feishu Bitable synchronization.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "sync": "node src/cli.js sync",
+    "check-duplicates": "node src/check-duplicates.js",
+    "check-feishu": "node src/check-feishu.js",
+    "dry-run": "node src/cli.js dry-run",
+    "validate": "node src/cli.js validate",
+    "watch": "node src/cli.js watch",
+    "plugin:install": "npm --prefix plugin install",
+    "plugin:dev": "npm --prefix plugin run dev",
+    "plugin:build": "npm --prefix plugin run build",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "mysql2": "^3.15.3",
+    "node-cron": "^4.2.1",
+    "pg": "^8.16.3"
+  }
+}

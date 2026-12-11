@@ -1,0 +1,11 @@
+services:
+  feishu-db-sync:
+    build: .
+    restart: unless-stopped
+    environment:
+      SERVER_HOST: 0.0.0.0
+      SERVER_PORT: 3100
+    volumes:
+      - ./state:/app/.state
+    ports:
+      - "3100:3100"

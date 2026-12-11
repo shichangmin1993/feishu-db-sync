@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>数据库同步插件</title>
+    <script type="module" crossorigin src="./assets/index-DF9Z08Ya.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BMZN_SvW.css">
+  </head>
+  <body>
+    <main class="shell">
+      <header class="hero">
+        <div>
+          <p class="eyebrow">BASE EXTENSION</p>
+          <h1>数据库定时同步</h1>
+          <p class="subtitle">
+            自动识别当前多维表格，无需填写 Base Token 或 Table ID。
+          </p>
+        </div>
+        <span id="connection-badge" class="badge badge-neutral">正在连接</span>
+      </header>
+
+      <section class="card config-card">
+        <div class="section-title">
+          <h2>连接与同步配置</h2>
+          <span id="config-badge" class="badge badge-neutral">待配置</span>
+        </div>
+        <p class="help">
+          在此填写所有参数。凭证由本机后端加密保存，不会回显到浏览器。
+          当前 Base 和 Table 由插件自动识别。
+        </p>
+
+        <form id="settings-form" autocomplete="off">
+          <div class="form-section">
+            <h3>飞书应用</h3>
+            <div class="form-grid form-grid-two">
+              <label>
+                <span>App ID</span>
+                <input id="feishu-app-id" name="appId" required placeholder="cli_xxx" />
+              </label>
+              <label>
+                <span>App Secret</span>
+                <input
+                  id="feishu-app-secret"
+                  name="appSecret"
+                  type="password"
+                  placeholder="首次填写，之后留空表示不修改"
+                />
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>PostgreSQL</h3>
+            <div class="form-grid form-grid-four">
+              <label>
+                <span>主机</span>
+                <input id="db-host" name="host" required />
+              </label>
+              <label>
+                <span>端口</span>
+                <input id="db-port" name="port" type="number" min="1" max="65535" required />
+              </label>
+              <label>
+                <span>数据库</span>
+                <input id="db-name" name="database" required />
+              </label>
+              <label>
+                <span>用户名</span>
+                <input id="db-user" name="user" required />
+              </label>
+            </div>
+            <div class="form-grid form-grid-two">
+              <label>
+                <span>密码</span>
+                <input
+                  id="db-password"
+                  name="password"
+                  type="password"
+                  placeholder="首次填写，之后留空表示不修改"
+                />
+              </label>
+              <label>
+                <span>同步键字段</span>
+                <input id="key-field" name="keyField" required />
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>查询与映射</h3>
+            <label>
+              <span>只读 SQL</span>
+              <textarea
+                id="db-query"
+                name="query"
+                rows="5"
+                required
+                placeholder="SELECT id, name, updated_at FROM your_table ORDER BY id"
+              ></textarea>
+            </label>
+            <label class="mapping-editor">
+              <span>字段映射 JSON</span>
+              <textarea
+                id="mapping-json"
+                name="mapping"
+                rows="10"
+                spellcheck="false"
+                required
+              ></textarea>
+            </label>
+          </div>
+
+          <div class="form-section">
+            <h3>调度策略</h3>
+            <div class="form-grid form-grid-four">
+              <label>
+                <span>Cron</span>
+                <input id="schedule-cron" name="cron" required />
+              </label>
+              <label>
+                <span>时区</span>
+                <input id="schedule-timezone" name="timezone" required />
+              </label>
+              <label>
+                <span>同步模式</span>
+                <select id="sync-mode" name="mode">
+                  <option value="upsert">新增 / 更新</option>
+                  <option value="mirror">镜像删除</option>
+                </select>
+              </label>
+              <label>
+                <span>启动时执行</span>
+                <select id="run-on-start" name="runOnStart">
+                  <option value="true">是</option>
+                  <option value="false">否</option>
+                </select>
+              </label>
+              <label>
+                <span>启用定时同步</span>
+                <select id="schedule-enabled" name="enabled">
+                  <option value="true">是</option>
+                  <option value="false">否</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <h3>按月分表</h3>
+            <div class="form-grid form-grid-four">
+              <label>
+                <span>启用按月分表</span>
+                <select id="partition-enabled" name="partitionEnabled">
+                  <option value="false">否</option>
+                  <option value="true">是</option>
+                </select>
+              </label>
+              <label>
+                <span>日期来源列</span>
+                <input id="partition-date-field" value="biz_date" />
+              </label>
+              <label>
+                <span>目标表名前缀</span>
+                <input id="partition-table-prefix" value="明细_" />
+              </label>
+              <label>
+                <span>自动创建缺失表</span>
+                <select id="partition-auto-create" name="partitionAutoCreate">
+                  <option value="false">否</option>
+                  <option value="true">是</option>
+                </select>
+              </label>
+            </div>
+            <p class="help" style="margin-bottom:0">
+              启用后按“前缀 + YYYY-MM”查找目标表，例如“明细_2026-11”。
+              自动创建时，按当前模板表补齐目标表结构；试运行只报告计划，不创建。
+            </p>
+          </div>
+
+          <div class="actions config-actions">
+            <button id="save-settings" class="button button-primary" type="submit">
+              保存配置
+            </button>
+            <button id="test-settings" class="button button-secondary" type="button">
+              保存并测试
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card context-card">
+        <div class="section-title">
+          <h2>当前表格</h2>
+          <button id="refresh-context" class="button button-quiet">重新识别</button>
+        </div>
+        <dl class="context-grid">
+          <div>
+            <dt>多维表格</dt>
+            <dd id="base-name">读取中…</dd>
+          </div>
+          <div>
+            <dt>数据表</dt>
+            <dd id="table-name">读取中…</dd>
+          </div>
+          <div>
+            <dt>同步键字段</dt>
+            <dd id="key-field">—</dd>
+          </div>
+          <div>
+            <dt>字段数量</dt>
+            <dd id="field-count">—</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="card">
+        <div class="section-title">
+          <h2>同步操作</h2>
+          <span id="sync-badge" class="badge badge-neutral">空闲</span>
+        </div>
+        <p class="help">
+          先试运行确认新增、更新和删除数量，再执行真实同步。定时任务由本机服务继续运行。
+        </p>
+        <div class="actions">
+          <button id="validate-fields" class="button button-quiet">检查字段</button>
+          <button id="dry-run" class="button button-secondary">试运行</button>
+          <button id="sync-now" class="button button-primary">立即同步</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title">
+          <h2>运行状态</h2>
+          <button id="refresh-status" class="button button-quiet">刷新</button>
+        </div>
+        <div id="result" class="result">
+          <p class="muted">打开插件后会自动连接当前表格。</p>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-title">
+          <h2>字段映射</h2>
+          <span class="muted">来自后端 config.json</span>
+        </div>
+        <div id="mapping-list" class="mapping-list"></div>
+      </section>
+
+      <p class="footnote">
+        插件只负责识别当前 Base/Table 并触发同步，数据库凭证始终保存在本机后端。
+      </p>
+    </main>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
