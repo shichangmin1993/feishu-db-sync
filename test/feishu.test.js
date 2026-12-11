@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { FeishuBitableClient } from "../src/feishu.js";
+import {
+  FeishuApiError,
+  FeishuBitableClient,
+} from "../src/feishu.js";
 
 test("wraps batch-create field values in the fields property", async () => {
   const client = new FeishuBitableClient({
@@ -27,4 +30,35 @@ test("wraps batch-create field values in the fields property", async () => {
     "shop:item",
   );
   assert.equal(request.options.body.records[1].fields.同步键, "shop:item-2");
+});
+
+test("preserves the Feishu error code returned in an HTTP error body", () => {
+  const error = new FeishuApiError("Feishu HTTP 403", {
+    status: 403,
+    body: { code: 91403, msg: "Forbidden" },
+  });
+
+  assert.equal(error.code, 91403);
+});
+
+test("explains that batch create needs Bitable write permission", async () => {
+  const client = new FeishuBitableClient({
+    appId: "cli_test",
+    appSecret: "secret",
+    appToken: "base",
+    tableId: "table",
+    baseUrl: "https://open.feishu.cn/open-apis",
+  });
+  client.request = async () => {
+    throw new FeishuApiError("Feishu HTTP 403", {
+      status: 403,
+      code: 91403,
+      body: { code: 91403, msg: "Forbidden" },
+    });
+  };
+
+  await assert.rejects(
+    () => client.batchCreate([{ 同步键: "shop:item" }]),
+    /Feishu forbids creating records/,
+  );
 });

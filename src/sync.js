@@ -220,9 +220,35 @@ export function buildMonthlyTableFields(templateFields, config) {
   return fieldNames.map((name) => {
     const template = byName.get(name);
     if (!template) {
-      throw new SyncError(
-        `Template table is missing mapped field "${name}" and cannot create a monthly table`,
-      );
+      const mappingType = config.mapping[name]?.type ?? "text";
+      const fieldType = {
+        text: 1,
+        number: 2,
+        currency: 2,
+        progress: 2,
+        rating: 2,
+        select: 3,
+        single_select: 3,
+        multi_select: 4,
+        multiselect: 4,
+        date: 5,
+        datetime: 5,
+        timestamp: 5,
+        boolean: 7,
+        phone: 13,
+        url: 15,
+        hyperlink: 15,
+        email: 99005,
+      }[mappingType];
+      if (!fieldType) {
+        throw new SyncError(
+          `Mapping type "${mappingType}" for "${name}" cannot be used to create a field`,
+        );
+      }
+      return {
+        field_name: name,
+        type: fieldType,
+      };
     }
     const spec = {
       field_name: name,

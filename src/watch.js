@@ -114,6 +114,7 @@ export async function runWatching({
     contextStore,
     execute,
     inspectFields: () => controller.inspectFields(),
+    partitionPlan: () => controller.partitionPlan(),
     pluginDirectory: path.resolve("plugin/dist"),
     accessKey,
     getConfig: () => currentConfig,

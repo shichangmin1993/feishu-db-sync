@@ -210,3 +210,25 @@ test("builds monthly table fields from the mapped template fields", () => {
   ]);
   assert.deepEqual(fields[2].property.options, [{ name: "wdt", color: 1 }]);
 });
+
+test("infers monthly table fields absent from the template from mapping types", () => {
+  const config = makeConfig({
+    mapping: {
+      同步键: { source: "sync_key", type: "text" },
+      日期: { source: "日期", type: "date" },
+      销售额: { source: "销售额", type: "number" },
+    },
+  });
+  const fields = buildMonthlyTableFields(
+    [{ field_name: "同步键", type: 1, property: null }],
+    config,
+  );
+  assert.deepEqual(
+    fields.map((field) => [field.field_name, field.type]),
+    [
+      ["同步键", 1],
+      ["日期", 5],
+      ["销售额", 2],
+    ],
+  );
+});

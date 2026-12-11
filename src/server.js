@@ -137,6 +137,7 @@ export function startApiServer({
   contextStore,
   execute,
   inspectFields,
+  partitionPlan,
   getConfig,
   saveSettings,
   validateSettings,
@@ -264,6 +265,10 @@ export function startApiServer({
       }
       if (request.method === "GET" && pathname === "/api/fields") {
         sendJson(response, 200, await inspectFields());
+        return;
+      }
+      if (request.method === "GET" && pathname === "/api/partitions") {
+        sendJson(response, 200, await partitionPlan());
         return;
       }
       if (request.method === "POST" && pathname === "/api/sync") {

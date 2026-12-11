@@ -83,3 +83,18 @@ FROM grouped`;
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("replaces mapping objects instead of retaining removed fields", () => {
+  const current = completeSettings();
+  current.mapping = {
+    同步键: { source: "sync_key", type: "text" },
+    旧字段: { source: "old_value", type: "text" },
+  };
+  const merged = mergeSettings(current, {
+    mapping: {
+      同步键: { source: "sync_key", type: "text" },
+      新字段: { source: "new_value", type: "text" },
+    },
+  });
+  assert.deepEqual(Object.keys(merged.mapping), ["同步键", "新字段"]);
+});

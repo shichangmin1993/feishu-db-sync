@@ -69,6 +69,8 @@ const elements = {
 let appConfig = null;
 let pollTimer = null;
 let pluginAccessKey = "";
+let activeTable = null;
+let activeTableFields = [];
 
 function readSessionValue(key) {
   try {
@@ -282,7 +284,7 @@ async function identifyCurrentTable() {
   await loadBaseSdk();
   elements.baseName.textContent = "正在连接飞书…";
   elements.tableName.textContent = "正在读取数据表…";
-  const activeTable = await withTimeout(
+  activeTable = await withTimeout(
     base.getActiveTable(),
     10_000,
     "飞书未响应 getActiveTable，请确认已从多维表格扩展脚本打开插件。",
@@ -321,6 +323,7 @@ async function identifyCurrentTable() {
     10_000,
     "飞书 Base 上下文响应超时。请在多维表格内重新打开插件或刷新扩展脚本。",
   );
+  activeTableFields = fieldMetas;
   const context = {
     baseId,
     tableId,
@@ -602,6 +605,13 @@ async function runSync(dryRun) {
   setBadge(elements.syncBadge, dryRun ? "试运行中" : "同步中", "warning");
   elements.result.innerHTML = '<p class="muted">正在读取数据库和飞书记录…</p>';
   try {
+    if (!dryRun && appConfig?.partition?.enabled) {
+      const prepared = await prepareMonthlyTables({ silent: true });
+      if (prepared.created.length > 0) {
+        showToast(`已创建 ${prepared.created.length} 张月份表`, "success");
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
     const data = await api("/api/sync", {
       method: "POST",
       body: JSON.stringify({ dryRun }),
@@ -618,6 +628,78 @@ async function runSync(dryRun) {
       button.disabled = false;
     });
   }
+}
+
+async function prepareMonthlyTables({ silent = false } = {}) {
+  if (!activeTable || activeTableFields.length === 0) {
+    throw new Error("请先完成飞书 Base 上下文连接。");
+  }
+  if (appConfig?.partition?.enabled !== true) {
+    throw new Error("请先启用按月分表并保存配置。");
+  }
+
+  const plan = await api("/api/partitions");
+  const existingTables = await base.getTableMetaList();
+  const existingNames = new Set(existingTables.map((table) => table.name));
+  const fieldsByName = new Map(
+    activeTableFields.map((field) => [field.name, field]),
+  );
+  const fieldNames = [
+    appConfig.keyField,
+    ...Object.keys(appConfig.mapping).filter(
+      (name) => name !== appConfig.keyField,
+    ),
+  ];
+  const fieldConfigs = fieldNames.map((name) => {
+    const field = fieldsByName.get(name);
+    if (!field) {
+      throw new Error(`模板表缺少映射字段：${name}`);
+    }
+    return {
+      name,
+      type: field.type,
+      ...(field.property ? { property: structuredClone(field.property) } : {}),
+    };
+  });
+
+  const missing = plan.months.filter(
+    (month) => !existingNames.has(month.tableName),
+  );
+  if (missing.length === 0) {
+    if (!silent) {
+      showToast("所有月份表均已存在", "success");
+    }
+    return { created: [], missing: [] };
+  }
+
+  if (!silent) {
+    setBadge(elements.syncBadge, "创建月份表", "warning");
+  }
+  const created = [];
+  for (const month of missing) {
+    await base.addTable({
+      name: month.tableName,
+      fields: fieldConfigs,
+    });
+    created.push(month.tableName);
+    if (!silent) {
+      elements.result.innerHTML = `<p class="muted">已创建 ${created.length}/${missing.length}：${escapeHtml(month.tableName)}</p>`;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
+
+  if (!silent) {
+    setBadge(elements.syncBadge, "准备完成", "success");
+    elements.result.innerHTML = `
+      <div class="result-heading">月份表准备完成</div>
+      <p>新建了 ${created.length} 张表。</p>
+      <div class="field-chips">${created
+        .map((name) => `<span>${escapeHtml(name)}</span>`)
+        .join("")}</div>
+    `;
+    showToast(`已创建 ${created.length} 张月份表`, "success");
+  }
+  return { created, missing };
 }
 
 async function validateFields() {
@@ -652,6 +734,16 @@ function bindEvents() {
   document.querySelector("#test-settings").addEventListener("click", () => {
     void saveSettings({ test: true });
   });
+  document.querySelector("#prepare-partitions").addEventListener("click", async () => {
+    try {
+      await loadConfig();
+      await prepareMonthlyTables();
+      await identifyCurrentTable();
+    } catch (error) {
+      elements.result.innerHTML = `<p class="result-error">${escapeHtml(error.message)}</p>`;
+      showToast(error.message, "error");
+    }
+  });
   document.querySelector("#refresh-context").addEventListener("click", async () => {
     try {
       await identifyCurrentTable();
@@ -671,6 +763,11 @@ function bindEvents() {
   });
   document.querySelector("#refresh-status").addEventListener("click", () => {
     void refreshStatus();
+  });
+  document.querySelector("#edit-mapping").addEventListener("click", () => {
+    const editor = document.querySelector("#mapping-json");
+    editor.scrollIntoView({ behavior: "smooth", block: "center" });
+    editor.focus();
   });
 }
 

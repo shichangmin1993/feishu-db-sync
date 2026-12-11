@@ -7,7 +7,7 @@ export class FeishuApiError extends Error {
     super(message);
     this.name = "FeishuApiError";
     this.status = status;
-    this.code = code;
+    this.code = code ?? body?.code;
     this.requestId = requestId;
     this.body = body;
   }
@@ -59,6 +59,7 @@ export class FeishuBitableClient {
             `Feishu HTTP ${response.status}: ${text.slice(0, 300)}`,
             {
               status: response.status,
+              code: body.code,
               requestId,
               body,
             },
@@ -296,11 +297,27 @@ export class FeishuBitableClient {
     if (records.length === 0) {
       return [];
     }
-    const response = await this.request(
-      "POST",
-      this.tablePath("/records/batch_update", tableId),
-      { body: { records } },
-    );
+    let response;
+    try {
+      response = await this.request(
+        "POST",
+        this.tablePath("/records/batch_update", tableId),
+        { body: { records } },
+      );
+    } catch (error) {
+      if (error instanceof FeishuApiError && error.code === 91403) {
+        throw new FeishuApiError(
+          "Feishu forbids updating records. Add the app as an editable Base collaborator and enable Bitable record write scopes in the published app version.",
+          {
+            status: error.status,
+            code: error.code,
+            requestId: error.requestId,
+            body: error.body,
+          },
+        );
+      }
+      throw error;
+    }
     return response.data?.records ?? [];
   }
 
@@ -308,11 +325,27 @@ export class FeishuBitableClient {
     if (recordIds.length === 0) {
       return [];
     }
-    const response = await this.request(
-      "POST",
-      this.tablePath("/records/batch_delete", tableId),
-      { body: { records: recordIds } },
-    );
+    let response;
+    try {
+      response = await this.request(
+        "POST",
+        this.tablePath("/records/batch_delete", tableId),
+        { body: { records: recordIds } },
+      );
+    } catch (error) {
+      if (error instanceof FeishuApiError && error.code === 91403) {
+        throw new FeishuApiError(
+          "Feishu forbids deleting records. Add the app as an editable Base collaborator and enable Bitable record write scopes in the published app version.",
+          {
+            status: error.status,
+            code: error.code,
+            requestId: error.requestId,
+            body: error.body,
+          },
+        );
+      }
+      throw error;
+    }
     return response.data?.records ?? [];
   }
 }

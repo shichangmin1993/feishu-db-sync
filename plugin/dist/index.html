@@ -7,7 +7,7 @@
     <script>
       window.__FEISHU_DB_SYNC_ACCESS_KEY__ = "__PLUGIN_ACCESS_KEY__";
     </script>
-    <script type="module" crossorigin src="./assets/index-B_rtkIDI.js"></script>
+    <script type="module" crossorigin src="./assets/index-BYHNETeV.js"></script>
     <link rel="stylesheet" crossorigin href="./assets/index-BMZN_SvW.css">
   </head>
   <body>
@@ -179,6 +179,11 @@
               启用后按“前缀 + YYYY-MM”查找目标表，例如“明细_2026-11”。
               自动创建时，按当前模板表补齐目标表结构；试运行只报告计划，不创建。
             </p>
+            <div class="actions" style="margin-top:12px">
+              <button id="prepare-partitions" class="button button-secondary" type="button">
+                检查并创建月份表
+              </button>
+            </div>
           </div>
 
           <div class="actions config-actions">
@@ -245,8 +250,13 @@
       <section class="card">
         <div class="section-title">
           <h2>字段映射</h2>
-          <span class="muted">来自后端 config.json</span>
+          <button id="edit-mapping" class="button button-quiet" type="button">
+            去编辑
+          </button>
         </div>
+        <p class="help" style="margin-bottom:0">
+          此处为只读预览，实际配置在上方“字段映射 JSON”文本框中修改。
+        </p>
         <div id="mapping-list" class="mapping-list"></div>
       </section>
 

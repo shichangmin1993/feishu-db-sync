@@ -1,5 +1,9 @@
 import { FeishuBitableClient } from "./feishu.js";
-import { checkFieldNames, synchronize } from "./sync.js";
+import {
+  checkFieldNames,
+  partitionRowsByMonth,
+  synchronize,
+} from "./sync.js";
 
 export class SyncBusyError extends Error {
   constructor() {
@@ -102,6 +106,31 @@ export class SyncController {
     return {
       context: effective.context,
       fields,
+    };
+  }
+
+  async partitionPlan() {
+    const effective = await this.effectiveConfig();
+    if (effective.config.partition?.enabled !== true) {
+      return { enabled: false, months: [] };
+    }
+    const rows = await this.database.query(
+      effective.config.database.query,
+      effective.config.database.params,
+    );
+    const grouped = partitionRowsByMonth(
+      rows,
+      effective.config.partition.dateField,
+    );
+    return {
+      enabled: true,
+      dateField: effective.config.partition.dateField,
+      tablePrefix: effective.config.partition.tablePrefix,
+      months: [...grouped.entries()].map(([month, monthRows]) => ({
+        month,
+        count: monthRows.length,
+        tableName: `${effective.config.partition.tablePrefix}${month}`,
+      })),
     };
   }
 

@@ -84,6 +84,9 @@ function mergeObjects(base, patch) {
 
 export function mergeSettings(current, patch) {
   const merged = mergeObjects(current ?? createRuntimeDefaults(), patch);
+  if (patch?.mapping !== undefined) {
+    merged.mapping = patch.mapping;
+  }
   if (patch?.feishu?.appSecret === "") {
     merged.feishu.appSecret = current?.feishu?.appSecret ?? "";
   }
