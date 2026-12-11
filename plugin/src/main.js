@@ -71,6 +71,10 @@ let pollTimer = null;
 let pluginAccessKey = "";
 let activeTable = null;
 let activeTableFields = [];
+const DEFAULT_API_TIMEOUT_MS = 90_000;
+const LONG_API_TIMEOUT_MS = 10 * 60_000;
+const SYNC_POLL_INTERVAL_MS = 1_500;
+const SYNC_MAX_WAIT_MS = 15 * 60_000;
 
 function readSessionValue(key) {
   try {
@@ -240,17 +244,27 @@ async function api(path, options = {}) {
       "插件地址缺少访问密钥。请重新使用后端输出的完整插件 URL 打开扩展。",
     );
   }
-  const timeout = options.timeout ?? 30_000;
+  const timeout = options.timeout ?? DEFAULT_API_TIMEOUT_MS;
   const { timeout: _ignoredTimeout, ...fetchOptions } = options;
-  const response = await fetch(path, {
-    ...fetchOptions,
-    headers: {
-      "content-type": "application/json",
-      "x-plugin-key": pluginAccessKey,
-      ...(options.headers ?? {}),
-    },
-    signal: AbortSignal.timeout(timeout),
-  });
+  let response;
+  try {
+    response = await fetch(path, {
+      ...fetchOptions,
+      headers: {
+        "content-type": "application/json",
+        "x-plugin-key": pluginAccessKey,
+        ...(options.headers ?? {}),
+      },
+      signal: AbortSignal.timeout(timeout),
+    });
+  } catch (error) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") {
+      throw new Error(
+        `请求超过 ${Math.round(timeout / 1000)} 秒仍未完成。任务可能仍在后台继续，请刷新运行状态。`,
+      );
+    }
+    throw error;
+  }
   const text = await response.text();
   let body = {};
   try {
@@ -501,6 +515,7 @@ async function saveSettings({ test = false } = {}) {
       const result = await api("/api/validate", {
         method: "POST",
         body: "{}",
+        timeout: LONG_API_TIMEOUT_MS,
       });
       elements.result.innerHTML = `
         <div class="result-heading">配置测试通过</div>
@@ -574,6 +589,9 @@ async function refreshStatus() {
     }
     if (status.running) {
       setBadge(elements.syncBadge, "同步中", "warning");
+      elements.result.innerHTML =
+        '<p class="muted">同步正在后台运行。飞书写入较慢时通常需要 1–3 分钟，请保持插件打开。</p>';
+      return;
     } else if (status.lastError) {
       setBadge(elements.syncBadge, "最近失败", "danger");
     } else if (status.lastResult) {
@@ -603,7 +621,8 @@ async function runSync(dryRun) {
     button.disabled = true;
   });
   setBadge(elements.syncBadge, dryRun ? "试运行中" : "同步中", "warning");
-  elements.result.innerHTML = '<p class="muted">正在读取数据库和飞书记录…</p>';
+  elements.result.innerHTML =
+    '<p class="muted">任务已开始，正在读取数据库和飞书记录…</p>';
   try {
     if (!dryRun && appConfig?.partition?.enabled) {
       const prepared = await prepareMonthlyTables({ silent: true });
@@ -614,9 +633,13 @@ async function runSync(dryRun) {
     }
     const data = await api("/api/sync", {
       method: "POST",
-      body: JSON.stringify({ dryRun }),
+      body: JSON.stringify({ dryRun, background: true }),
+      timeout: 60_000,
     });
-    renderRunResult(data.result);
+    const result = data.accepted
+      ? await waitForSyncCompletion(data.startedAt)
+      : data.result;
+    renderRunResult(result);
     setBadge(elements.syncBadge, "运行正常", "success");
     showToast(dryRun ? "试运行完成" : "同步完成", "success");
   } catch (error) {
@@ -630,6 +653,33 @@ async function runSync(dryRun) {
   }
 }
 
+async function waitForSyncCompletion(startedAt) {
+  const deadline = Date.now() + SYNC_MAX_WAIT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, SYNC_POLL_INTERVAL_MS),
+    );
+    const current = await api("/api/status", { timeout: 45_000 });
+    if (current.running) {
+      elements.result.innerHTML =
+        '<p class="muted">同步正在后台运行。飞书写入较慢时通常需要 1–3 分钟，请保持插件打开。</p>';
+      continue;
+    }
+    if (current.lastStartedAt && current.lastStartedAt !== startedAt) {
+      continue;
+    }
+    if (current.lastError) {
+      throw new Error(current.lastError.message ?? "同步失败");
+    }
+    if (current.lastResult) {
+      return current.lastResult;
+    }
+  }
+  throw new Error(
+    "同步等待超过 15 分钟。任务可能仍在后台运行，请刷新运行状态或查看服务日志。",
+  );
+}
+
 async function prepareMonthlyTables({ silent = false } = {}) {
   if (!activeTable || activeTableFields.length === 0) {
     throw new Error("请先完成飞书 Base 上下文连接。");
@@ -638,7 +688,7 @@ async function prepareMonthlyTables({ silent = false } = {}) {
     throw new Error("请先启用按月分表并保存配置。");
   }
 
-  const plan = await api("/api/partitions");
+  const plan = await api("/api/partitions", { timeout: LONG_API_TIMEOUT_MS });
   const existingTables = await base.getTableMetaList();
   const existingNames = new Set(existingTables.map((table) => table.name));
   const fieldsByName = new Map(

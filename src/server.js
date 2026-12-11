@@ -273,6 +273,25 @@ export function startApiServer({
       }
       if (request.method === "POST" && pathname === "/api/sync") {
         const body = await readJsonBody(request);
+        if (body.background === true) {
+          if (status().running) {
+            const error = new Error("A sync is already running");
+            error.name = "SyncBusyError";
+            error.statusCode = 409;
+            throw error;
+          }
+          const operation = execute({ dryRun: body.dryRun === true });
+          const startedAt = status().lastStartedAt;
+          sendJson(response, 202, {
+            ok: true,
+            accepted: true,
+            startedAt,
+          });
+          void operation.catch((error) => {
+            logger?.error("Background sync failed", { error });
+          });
+          return;
+        }
         const result = await execute({ dryRun: body.dryRun === true });
         sendJson(response, 200, { ok: true, result });
         return;
