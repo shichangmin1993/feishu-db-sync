@@ -100,6 +100,15 @@ export function validateConfig(raw) {
   }
   requireString(database.query, "database.query");
   if (
+    /\bCROSS\s+JOIN\s+params\s+p\b/i.test(database.query) &&
+    (!/\bp\.shop_name\b/i.test(database.query) ||
+      !/\bp\.item_id\b/i.test(database.query))
+  ) {
+    throw new ConfigError(
+      "Query defines params but does not filter with p.shop_name and p.item_id",
+    );
+  }
+  if (
     database.connection === undefined &&
     database.connectionString === undefined
   ) {

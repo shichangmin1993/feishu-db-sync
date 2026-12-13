@@ -139,6 +139,30 @@ function enforceKnownCompositeKey(config) {
   return true;
 }
 
+function enforceKnownParamsFilter(config) {
+  const query = config.database?.query;
+  if (
+    typeof query !== "string" ||
+    !/\bCROSS\s+JOIN\s+params\s+p\b/i.test(query) ||
+    (/\bp\.shop_name\b/i.test(query) && /\bp\.item_id\b/i.test(query))
+  ) {
+    return false;
+  }
+
+  const filter =
+    "WHERE f.canonical_shop_name = p.shop_name\n    AND f.item_id = p.item_id";
+  if (/\bCROSS\s+JOIN\s+params\s+p\s+(?=GROUP\s+BY\b)/i.test(query)) {
+    config.database.query = query.replace(
+      /(\bCROSS\s+JOIN\s+params\s+p)\s+(?=GROUP\s+BY\b)/i,
+      `$1\n  ${filter}\n  `,
+    );
+    return true;
+  }
+
+  config.database.query = `${query.trimEnd()}\n${filter}`;
+  return true;
+}
+
 export class SettingsStore {
   constructor(directory, logger) {
     this.directory = path.resolve(directory);
@@ -188,7 +212,13 @@ export class SettingsStore {
       decipher.update(Buffer.from(envelope.data, "base64")),
       decipher.final(),
     ]).toString("utf8");
-    const config = validateConfig(JSON.parse(plaintext));
+    const parsed = JSON.parse(plaintext);
+    if (enforceKnownParamsFilter(parsed)) {
+      this.logger?.warn(
+        "Restored the shop and item filters required by the params query",
+      );
+    }
+    const config = validateConfig(parsed);
     if (enforceKnownCompositeKey(config)) {
       this.logger?.warn(
         "Corrected sync-key mapping to sync_key because the SQL exposes that alias",
@@ -199,6 +229,11 @@ export class SettingsStore {
   }
 
   async save(input) {
+    if (enforceKnownParamsFilter(input)) {
+      this.logger?.warn(
+        "Restored the shop and item filters required by the params query",
+      );
+    }
     const config = validateConfig(input);
     if (enforceKnownCompositeKey(config)) {
       this.logger?.warn(
