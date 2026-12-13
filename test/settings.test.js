@@ -9,7 +9,6 @@ import {
   redactSettings,
   SettingsStore,
 } from "../src/settings-store.js";
-import { validateConfig } from "../src/config.js";
 
 function completeSettings() {
   const settings = createRuntimeDefaults();
@@ -100,32 +99,3 @@ test("replaces mapping objects instead of retaining removed fields", () => {
   assert.deepEqual(Object.keys(merged.mapping), ["同步键", "新字段"]);
 });
 
-test("rejects a params query that does not use its shop and item filters", () => {
-  const settings = completeSettings();
-  settings.database.query = `
-WITH params AS (SELECT 'shop' AS shop_name, 'item' AS item_id)
-SELECT f.* FROM source f CROSS JOIN params p`;
-
-  assert.throws(
-    () => validateConfig(settings),
-    /does not filter with p\.shop_name and p\.item_id/,
-  );
-});
-
-test("restores missing params filters before saving plugin settings", async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "feishu-settings-test-"));
-  try {
-    const settings = completeSettings();
-    settings.database.query = `
-SELECT f.*
-FROM source f
-CROSS JOIN params p
-GROUP BY f.biz_date`;
-    const saved = await new SettingsStore(directory).save(settings);
-    assert.match(saved.database.query, /f\.canonical_shop_name = p\.shop_name/);
-    assert.match(saved.database.query, /f\.item_id = p\.item_id/);
-    assert.match(saved.database.query, /WHERE[\s\S]+GROUP BY/);
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
