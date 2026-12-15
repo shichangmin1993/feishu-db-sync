@@ -71,6 +71,7 @@ let pollTimer = null;
 let pluginAccessKey = "";
 let activeTable = null;
 let activeTableFields = [];
+let manualSyncActive = false;
 const DEFAULT_API_TIMEOUT_MS = 90_000;
 const LONG_API_TIMEOUT_MS = 10 * 60_000;
 const SYNC_POLL_INTERVAL_MS = 1_500;
@@ -582,6 +583,9 @@ function escapeHtml(value) {
 }
 
 async function refreshStatus() {
+  if (manualSyncActive) {
+    return;
+  }
   try {
     const status = await api("/api/status");
     if (status.configured) {
@@ -621,6 +625,7 @@ async function runSync(dryRun) {
     button.disabled = true;
   });
   setBadge(elements.syncBadge, dryRun ? "试运行中" : "同步中", "warning");
+  manualSyncActive = true;
   elements.result.innerHTML =
     '<p class="muted">任务已开始，正在读取数据库和飞书记录…</p>';
   try {
@@ -647,6 +652,7 @@ async function runSync(dryRun) {
     elements.result.innerHTML = `<p class="result-error">${escapeHtml(error.message)}</p>`;
     showToast(error.message, "error");
   } finally {
+    manualSyncActive = false;
     buttons.forEach((button) => {
       button.disabled = false;
     });

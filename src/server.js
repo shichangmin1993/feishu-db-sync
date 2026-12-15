@@ -142,6 +142,7 @@ export function startApiServer({
   saveSettings,
   validateSettings,
   onSettingsSaved,
+  onContextChanged,
   pluginDirectory,
   accessKey,
   logger,
@@ -254,7 +255,15 @@ export function startApiServer({
       }
       if (request.method === "POST" && pathname === "/api/context") {
         const body = await readJsonBody(request);
+        const previousContext = await contextStore.load();
         const context = await contextStore.save(body);
+        if (
+          previousContext &&
+          (previousContext.baseId !== context.baseId ||
+            previousContext.tableId !== context.tableId)
+        ) {
+          onContextChanged?.(context);
+        }
         logger?.info("Bitable context registered by plugin", {
           baseName: context.baseName,
           tableName: context.tableName,

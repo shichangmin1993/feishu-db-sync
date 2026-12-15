@@ -121,6 +121,7 @@ export async function runWatching({
     saveSettings,
     validateSettings,
     onSettingsSaved: applySettings,
+    onContextChanged: () => controller.resetStatus(),
     logger,
     status: () => ({
       ...controller.status(),

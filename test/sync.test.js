@@ -7,6 +7,7 @@ import {
   getMonthKey,
   mapRow,
   partitionRowsByMonth,
+  synchronize,
 } from "../src/sync.js";
 import { fieldsEqual } from "../src/transform.js";
 
@@ -231,4 +232,52 @@ test("infers monthly table fields absent from the template from mapping types", 
       ["销售额", 2],
     ],
   );
+});
+
+test("dry-run plans missing monthly tables without requiring autoCreate", async () => {
+  const config = makeConfig({
+    feishu: { keyField: "同步键", tableId: "template" },
+    database: { query: "SELECT 1", params: {} },
+    sync: {
+      batchSize: 200,
+      compareBeforeUpdate: true,
+      deleteMissing: false,
+    },
+    partition: {
+      enabled: true,
+      dateField: "日期",
+      tablePrefix: "明细_",
+      autoCreate: false,
+    },
+  });
+  const feishu = {
+    async listTables() {
+      return [];
+    },
+    async listFields() {
+      throw new Error("dry-run should not inspect or create tables");
+    },
+  };
+  const logger = { info() {}, warn() {} };
+  const database = {
+    async query() {
+      return [
+        { id: "1", amount: 10, 日期: "2026-01-01" },
+        { id: "2", amount: 20, 日期: "2026-02-01" },
+      ];
+    },
+  };
+
+  const result = await synchronize({
+    config,
+    database,
+    feishu,
+    logger,
+    dryRun: true,
+  });
+
+  assert.equal(result.sourceRows, 2);
+  assert.equal(result.create, 2);
+  assert.equal(result.partitions.length, 2);
+  assert.equal(result.partitions[0].wouldCreateTable, true);
 });

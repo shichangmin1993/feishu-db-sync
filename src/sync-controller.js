@@ -39,7 +39,18 @@ export class SyncController {
       throw new SyncBusyError();
     }
     this.config = config;
+    this.resetStatus();
+  }
+
+  resetStatus() {
+    if (this.active) {
+      return false;
+    }
+    this.lastStartedAt = null;
+    this.lastFinishedAt = null;
+    this.lastResult = null;
     this.lastError = null;
+    return true;
   }
 
   async effectiveConfig(context) {

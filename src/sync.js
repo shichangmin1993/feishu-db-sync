@@ -372,19 +372,6 @@ export async function synchronize({
       .filter((target) => !target.table)
       .map((target) => target.tableName);
     if (missingTables.length > 0) {
-      if (!config.partition.autoCreate) {
-        throw new SyncError(
-          `Missing monthly Bitable tables: ${missingTables.join(", ")}`,
-          {
-            missingTables,
-            hint: "Duplicate the template table in Feishu or enable partition.autoCreate.",
-          },
-        );
-      }
-
-      const templateFields = await feishu.listFields(config.feishu.tableId);
-      checkFieldNames(templateFields, config);
-      const monthlyFields = buildMonthlyTableFields(templateFields, config);
       const missingTargets = targets.filter((target) => !target.table);
 
       if (dryRun) {
@@ -399,6 +386,19 @@ export async function synchronize({
           });
         }
       } else {
+        if (!config.partition.autoCreate) {
+          throw new SyncError(
+            `Missing monthly Bitable tables: ${missingTables.join(", ")}`,
+            {
+              missingTables,
+              hint: "Duplicate the template table in Feishu or enable partition.autoCreate.",
+            },
+          );
+        }
+
+        const templateFields = await feishu.listFields(config.feishu.tableId);
+        checkFieldNames(templateFields, config);
+        const monthlyFields = buildMonthlyTableFields(templateFields, config);
         for (const target of missingTargets) {
           logger.info("Creating monthly Bitable table", {
             tableName: target.tableName,
