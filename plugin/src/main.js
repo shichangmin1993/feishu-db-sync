@@ -355,6 +355,7 @@ async function identifyCurrentTable() {
     method: "POST",
     body: JSON.stringify(context),
   });
+  await Promise.all([loadConfig(), loadSettings()]);
   elements.baseName.textContent = "当前多维表格";
   elements.tableName.textContent = tableName || "未命名数据表";
   elements.fieldCount.textContent = String(fieldMetas.length);

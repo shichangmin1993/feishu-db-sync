@@ -56,10 +56,15 @@ async function main() {
   const logger = createLogger(defaults.logging.level);
   const settingsStore = new SettingsStore(defaults.storage.directory, logger);
   const accessKey = await loadOrCreateAccessKey(defaults.storage.directory);
-  const savedConfig = await settingsStore.load();
+  const contextStore = new TableContextStore(defaults.storage.directory);
+  await contextStore.load();
+  const savedConfig = contextStore.cached?.baseId
+    ? await settingsStore.loadScoped(contextStore.cached.baseId, {
+        migrateLegacy: true,
+      })
+    : await settingsStore.load();
   const config = savedConfig ?? defaults;
   const database = new Database(config.database);
-  const contextStore = new TableContextStore(config.storage.directory);
   const controller = new SyncController({
     config,
     database,

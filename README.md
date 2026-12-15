@@ -8,7 +8,7 @@
 2. 把插件 URL 添加为飞书多维表格的扩展脚本。
 3. 插件自动获取当前 `baseId`、`tableId`、表名和字段列表。
 4. 在插件中填写飞书应用凭证、PostgreSQL 连接、SQL、字段映射和 Cron。
-5. 配置由后端使用 AES-256-GCM 加密保存到 `.state/settings.enc`。
+5. 配置按当前多维表格的 Base ID 分别保存，由后端使用 AES-256-GCM 加密到 `.state/settings/`。
 6. 定时同步由后端执行，即使关闭插件页面也会继续运行。
 
 ## 启动
@@ -232,12 +232,13 @@ JSON 的键是多维表格字段名称，`source` 是对应的 PostgreSQL 查询
 
 配置文件保存在 `.state/`：
 
-- `settings.enc`：加密后的连接和映射配置。
+- `settings/`：每个多维表格独立的加密连接、SQL、映射和调度配置；文件名使用 Base ID 的哈希，不直接暴露 Base ID。
+- `settings.enc`：升级前或尚未绑定多维表格时使用的兼容配置文件；首次绑定后会自动迁移一份到当前多维表格。
 - `settings.key`：本机加密密钥。
 - `table-context.json`：当前 Base/Table 名称和标识。
 - `service.*.log`：运行日志。
 
-`settings.key` 和 `settings.enc` 必须一起备份。丢失密钥后无法恢复原配置，只能在插件中重新填写。不要提交或发送这两个文件。
+`settings.key` 和 `settings/` 必须一起备份。丢失密钥后无法恢复原配置，只能在插件中重新填写。不要提交或发送这些文件。
 
 ## 命令行
 

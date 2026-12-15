@@ -1,6 +1,10 @@
 import path from "node:path";
 import cron from "node-cron";
 import { startApiServer } from "./server.js";
+import {
+  createRuntimeDefaults,
+  mergeSettings,
+} from "./settings-store.js";
 
 export async function runWatching({
   config,
@@ -15,6 +19,7 @@ export async function runWatching({
   let lastCronStartedAt = null;
   let skippedOverlaps = 0;
   let currentConfig = config;
+  let currentBaseId = contextStore.cached?.baseId ?? null;
   let task = null;
 
   async function runScheduled(trigger) {
@@ -94,15 +99,48 @@ export async function runWatching({
     replaceSchedule(saved.schedule);
   }
 
+  function createUnconfiguredConfig() {
+    const empty = createRuntimeDefaults();
+    empty.schedule.enabled = false;
+    empty.schedule.runOnStart = false;
+    return empty;
+  }
+
+  async function switchContext(context) {
+    if (controller.active) {
+      const error = new Error("Cannot change Bitable while a sync is running");
+      error.statusCode = 409;
+      throw error;
+    }
+    const nextBaseId = context?.baseId ?? null;
+    if (nextBaseId === currentBaseId) {
+      controller.resetStatus();
+      return;
+    }
+    const saved = nextBaseId
+      ? await settingsStore.loadScoped(nextBaseId, { migrateLegacy: true })
+      : null;
+    const nextConfig = saved ?? createUnconfiguredConfig();
+    currentBaseId = nextBaseId;
+    await applySettings(nextConfig);
+    logger.info("Switched active Bitable configuration", {
+      configured: isConfigured(nextConfig),
+    });
+  }
+
   async function saveSettings(input) {
     if (controller.active) {
       const error = new Error("Cannot change settings while a sync is running");
       error.statusCode = 409;
       throw error;
     }
-    const { mergeSettings } = await import("./settings-store.js");
+    if (!currentBaseId) {
+      const error = new Error("Connect a Bitable before saving settings");
+      error.statusCode = 409;
+      throw error;
+    }
     const merged = mergeSettings(currentConfig, input);
-    return settingsStore.save(merged);
+    return settingsStore.saveScoped(currentBaseId, merged);
   }
 
   replaceSchedule(currentConfig.schedule);
@@ -121,7 +159,7 @@ export async function runWatching({
     saveSettings,
     validateSettings,
     onSettingsSaved: applySettings,
-    onContextChanged: () => controller.resetStatus(),
+    onContextChanged: switchContext,
     logger,
     status: () => ({
       ...controller.status(),

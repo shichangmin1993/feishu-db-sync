@@ -1,6 +1,7 @@
 import {
   createCipheriv,
   createDecipheriv,
+  createHash,
   randomBytes,
 } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -143,9 +144,11 @@ export class SettingsStore {
   constructor(directory, logger) {
     this.directory = path.resolve(directory);
     this.settingsFile = path.join(this.directory, "settings.enc");
+    this.scopedDirectory = path.join(this.directory, "settings");
     this.keyFile = path.join(this.directory, "settings.key");
     this.logger = logger;
     this.cached = null;
+    this.scopedCache = new Map();
   }
 
   async ensureKey() {
@@ -162,13 +165,21 @@ export class SettingsStore {
     return key;
   }
 
-  async load() {
-    if (this.cached) {
-      return this.cached;
+  scopedFile(scopeId) {
+    if (typeof scopeId !== "string" || scopeId.trim() === "") {
+      throw new Error("A non-empty Bitable Base ID is required for scoped settings");
     }
+    const digest = createHash("sha256")
+      .update(scopeId.trim())
+      .digest("hex")
+      .slice(0, 32);
+    return path.join(this.scopedDirectory, `${digest}.enc`);
+  }
+
+  async readEncrypted(filePath) {
     let text;
     try {
-      text = await readFile(this.settingsFile, "utf8");
+      text = await readFile(filePath, "utf8");
     } catch (error) {
       if (error.code === "ENOENT") {
         return null;
@@ -194,17 +205,20 @@ export class SettingsStore {
         "Corrected sync-key mapping to sync_key because the SQL exposes that alias",
       );
     }
-    this.cached = config;
-    return this.cached;
+    return config;
   }
 
-  async save(input) {
+  normalize(input) {
     const config = validateConfig(input);
     if (enforceKnownCompositeKey(config)) {
       this.logger?.warn(
         "Corrected sync-key mapping to sync_key because the SQL exposes that alias",
       );
     }
+    return config;
+  }
+
+  async writeEncrypted(filePath, config) {
     const key = await this.ensureKey();
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", key, iv);
@@ -218,15 +232,66 @@ export class SettingsStore {
       tag: cipher.getAuthTag().toString("base64"),
       data: encrypted.toString("base64"),
     };
-    await mkdir(this.directory, { recursive: true });
-    const temporary = `${this.settingsFile}.${process.pid}.tmp`;
+    await mkdir(path.dirname(filePath), { recursive: true });
+    const temporary = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
     await writeFile(temporary, JSON.stringify(envelope), {
       encoding: "utf8",
       mode: 0o600,
     });
-    await rename(temporary, this.settingsFile);
+    await rename(temporary, filePath);
+    return config;
+  }
+
+  async load() {
+    if (this.cached) {
+      return this.cached;
+    }
+    const config = await this.readEncrypted(this.settingsFile);
+    if (!config) {
+      return null;
+    }
+    this.cached = config;
+    return this.cached;
+  }
+
+  async loadScoped(scopeId, { migrateLegacy = false } = {}) {
+    if (this.scopedCache.has(scopeId)) {
+      return this.scopedCache.get(scopeId);
+    }
+    const filePath = this.scopedFile(scopeId);
+    let config = await this.readEncrypted(filePath);
+    if (!config && migrateLegacy) {
+      const legacy = await this.load();
+      if (legacy) {
+        config = await this.writeEncrypted(filePath, this.normalize(legacy));
+        this.logger?.info(
+          "Migrated legacy encrypted settings to the active Bitable",
+        );
+      }
+    }
+    if (config) {
+      this.scopedCache.set(scopeId, config);
+    }
+    return config;
+  }
+
+  async save(input) {
+    const config = await this.writeEncrypted(
+      this.settingsFile,
+      this.normalize(input),
+    );
     this.cached = config;
     this.logger?.info("Encrypted plugin settings saved");
+    return config;
+  }
+
+  async saveScoped(scopeId, input) {
+    const config = await this.writeEncrypted(
+      this.scopedFile(scopeId),
+      this.normalize(input),
+    );
+    this.scopedCache.set(scopeId, config);
+    this.logger?.info("Encrypted per-Bitable plugin settings saved");
     return config;
   }
 }

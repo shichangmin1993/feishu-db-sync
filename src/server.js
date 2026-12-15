@@ -256,13 +256,19 @@ export function startApiServer({
       if (request.method === "POST" && pathname === "/api/context") {
         const body = await readJsonBody(request);
         const previousContext = await contextStore.load();
+        const contextChanged =
+          !previousContext ||
+          previousContext.baseId !== body.baseId ||
+          previousContext.tableId !== body.tableId;
+        if (contextChanged && status().running) {
+          const error = new Error("Cannot change Bitable while a sync is running");
+          error.name = "SyncBusyError";
+          error.statusCode = 409;
+          throw error;
+        }
         const context = await contextStore.save(body);
-        if (
-          previousContext &&
-          (previousContext.baseId !== context.baseId ||
-            previousContext.tableId !== context.tableId)
-        ) {
-          onContextChanged?.(context);
+        if (contextChanged) {
+          await onContextChanged?.(context);
         }
         logger?.info("Bitable context registered by plugin", {
           baseName: context.baseName,

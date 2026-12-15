@@ -99,3 +99,42 @@ test("replaces mapping objects instead of retaining removed fields", () => {
   assert.deepEqual(Object.keys(merged.mapping), ["同步键", "新字段"]);
 });
 
+test("stores independent encrypted settings for each Bitable Base", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "feishu-settings-test-"));
+  try {
+    const store = new SettingsStore(directory);
+    const baseA = completeSettings();
+    baseA.database.query = "SELECT 'base-a' AS id";
+    const baseB = completeSettings();
+    baseB.database.query = "SELECT 'base-b' AS id";
+
+    await store.saveScoped("base-a", baseA);
+    await store.saveScoped("base-b", baseB);
+
+    const reloaded = new SettingsStore(directory);
+    assert.equal((await reloaded.loadScoped("base-a")).database.query, baseA.database.query);
+    assert.equal((await reloaded.loadScoped("base-b")).database.query, baseB.database.query);
+    assert.equal(await reloaded.loadScoped("base-c"), null);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("migrates legacy settings into the active Bitable without deleting them", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "feishu-settings-test-"));
+  try {
+    const store = new SettingsStore(directory);
+    const legacy = completeSettings();
+    legacy.database.query = "SELECT 'legacy' AS id";
+    await store.save(legacy);
+
+    const migrated = await new SettingsStore(directory).loadScoped("base-active", {
+      migrateLegacy: true,
+    });
+    assert.equal(migrated.database.query, legacy.database.query);
+    assert.equal((await store.load()).database.query, legacy.database.query);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
