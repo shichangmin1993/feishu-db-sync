@@ -246,6 +246,9 @@ async function api(path, options = {}) {
       "插件地址缺少访问密钥。请重新使用后端输出的完整插件 URL 打开扩展。",
     );
   }
+  if (!activeBaseId && path !== "/api/context") {
+    throw new Error("正在识别当前多维表格，请等待连接完成后重试。");
+  }
   const timeout = options.timeout ?? DEFAULT_API_TIMEOUT_MS;
   const { timeout: _ignoredTimeout, ...fetchOptions } = options;
   let response;
@@ -835,18 +838,9 @@ async function start() {
   bindEvents();
   instrumentSdkMessages();
   reportDiagnostic("plugin-boot");
-  const initial = await Promise.allSettled([loadConfig(), loadSettings()]);
-  if (initial.every((result) => result.status === "rejected")) {
-    const error = initial[0].reason;
-    setBadge(elements.connectionBadge, "连接失败", "danger");
-    elements.result.innerHTML = `<p class="result-error">${escapeHtml(error.message)}</p>`;
-    showToast(error.message, "error");
-    return;
-  }
-
-  pollTimer = setInterval(() => void refreshStatus(), 5000);
-  void refreshStatus();
-  void identifyCurrentTable().catch((error) => {
+  try {
+    await identifyCurrentTable();
+  } catch (error) {
     reportDiagnostic("base-context-timeout", error.message);
     setBadge(elements.connectionBadge, "未连接飞书", "danger");
     elements.baseName.textContent = "未连接";
@@ -854,7 +848,10 @@ async function start() {
     elements.fieldCount.textContent = "—";
     elements.result.innerHTML = `<p class="result-error">${escapeHtml(error.message)}</p>`;
     showToast(error.message, "error");
-  });
+    return;
+  }
+
+  pollTimer = setInterval(() => void refreshStatus(), 5000);
 }
 
 window.addEventListener("beforeunload", () => {
