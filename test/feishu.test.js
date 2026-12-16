@@ -62,3 +62,45 @@ test("explains that batch create needs Bitable write permission", async () => {
     /Feishu forbids creating records/,
   );
 });
+
+test("retries Feishu 1254607 while new table data becomes ready", async () => {
+  const client = new FeishuBitableClient({
+    appId: "cli_test",
+    appSecret: "secret",
+    appToken: "base",
+    tableId: "table",
+    baseUrl: "https://open.feishu.cn/open-apis",
+  });
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response(
+        JSON.stringify({
+          code: 1254607,
+          msg: "Data not ready, please try again later",
+        }),
+        {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        },
+      );
+    }
+    return new Response(JSON.stringify({ code: 0, data: {} }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  try {
+    const response = await client.fetchJson(
+      "https://example.test/records",
+      { method: "GET" },
+      { baseDelayMs: 1, maxDelayMs: 2 },
+    );
+    assert.equal(response.code, 0);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

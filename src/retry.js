@@ -17,16 +17,18 @@ export async function withRetry(
     baseDelayMs = 500,
     maxDelayMs = 15_000,
     shouldRetry = () => true,
+    getAttempts = () => undefined,
     onRetry = () => {},
   } = {},
 ) {
   let lastError;
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+  for (let attempt = 1; ; attempt += 1) {
     try {
       return await operation();
     } catch (error) {
       lastError = error;
-      if (attempt >= attempts || !shouldRetry(error)) {
+      const allowedAttempts = getAttempts(error) ?? attempts;
+      if (attempt >= allowedAttempts || !shouldRetry(error)) {
         throw error;
       }
       const exponential = Math.min(

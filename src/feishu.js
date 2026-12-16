@@ -1,6 +1,7 @@
 import { withRetry } from "./retry.js";
 
 const RECORD_PAGE_SIZE = 500;
+const RETRYABLE_NOT_READY_CODE = 1254607;
 
 export class FeishuApiError extends Error {
   constructor(message, { status, code, requestId, body } = {}) {
@@ -18,12 +19,17 @@ function responseIsRetryable(error, retryMode) {
     return retryMode === "safe";
   }
   if (retryMode === "rate-limit") {
-    return error.status === 429 || error.code === 99991400 || error.code === 1254291;
+    return (
+      error.status === 429 ||
+      error.code === 99991400 ||
+      error.code === 1254291 ||
+      error.code === RETRYABLE_NOT_READY_CODE
+    );
   }
   return (
     error.status === 429 ||
     error.status >= 500 ||
-    [99991400, 1254291].includes(error.code)
+    [99991400, 1254291, RETRYABLE_NOT_READY_CODE].includes(error.code)
   );
 }
 
@@ -80,6 +86,11 @@ export class FeishuBitableClient {
       },
       {
         ...retryOptions,
+        getAttempts: (error) =>
+          error instanceof FeishuApiError &&
+          error.code === RETRYABLE_NOT_READY_CODE
+            ? 12
+            : undefined,
         shouldRetry: (error) => responseIsRetryable(error, retryMode),
         onRetry: ({ attempt, delay, error }) =>
           this.logger?.warn("Retrying Feishu API request", {
