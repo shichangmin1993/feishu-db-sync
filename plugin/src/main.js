@@ -71,6 +71,7 @@ let pollTimer = null;
 let pluginAccessKey = "";
 let activeTable = null;
 let activeTableFields = [];
+let activeBaseId = null;
 let manualSyncActive = false;
 const DEFAULT_API_TIMEOUT_MS = 90_000;
 const LONG_API_TIMEOUT_MS = 10 * 60_000;
@@ -254,6 +255,7 @@ async function api(path, options = {}) {
       headers: {
         "content-type": "application/json",
         "x-plugin-key": pluginAccessKey,
+        ...(activeBaseId ? { "x-base-id": activeBaseId } : {}),
         ...(options.headers ?? {}),
       },
       signal: AbortSignal.timeout(timeout),
@@ -351,6 +353,7 @@ async function identifyCurrentTable() {
     })),
   };
 
+  activeBaseId = baseId;
   await api("/api/context", {
     method: "POST",
     body: JSON.stringify(context),

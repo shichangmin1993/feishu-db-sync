@@ -55,7 +55,10 @@ function applyCors(request, response) {
   response.setHeader("access-control-allow-origin", origin);
   response.setHeader("vary", "origin");
   response.setHeader("access-control-allow-methods", "GET,POST,OPTIONS");
-  response.setHeader("access-control-allow-headers", "content-type,x-plugin-key");
+  response.setHeader(
+    "access-control-allow-headers",
+    "content-type,x-plugin-key,x-base-id",
+  );
   response.setHeader("access-control-allow-private-network", "true");
   return true;
 }
@@ -141,14 +144,38 @@ export function startApiServer({
   getConfig,
   saveSettings,
   validateSettings,
-  onSettingsSaved,
   onContextChanged,
+  getActiveBaseId,
   pluginDirectory,
   accessKey,
   logger,
 }) {
   if (!port) {
     return null;
+  }
+
+  async function resolveBaseId(
+    request,
+    explicitBaseId,
+    { requireExplicit = false } = {},
+  ) {
+    const headerValue = request.headers["x-base-id"];
+    const headerBaseId = Array.isArray(headerValue)
+      ? headerValue[0]
+      : headerValue;
+    const explicit = explicitBaseId ?? headerBaseId;
+    if (requireExplicit && !explicit) {
+      const error = new Error("A Bitable Base ID is required");
+      error.statusCode = 409;
+      throw error;
+    }
+    const selected = explicit ?? (await getActiveBaseId?.()) ?? null;
+    if (typeof selected !== "string" || selected.trim() === "") {
+      const error = new Error("A Bitable Base ID is required");
+      error.statusCode = 409;
+      throw error;
+    }
+    return selected.trim();
   }
 
   const server = createServer(async (request, response) => {
@@ -168,8 +195,6 @@ export function startApiServer({
         response.end();
         return;
       }
-
-      const config = getConfig();
 
       if (request.method === "GET" && pathname.startsWith("/plugin/")) {
         logger?.info("Plugin resource requested", {
@@ -211,16 +236,21 @@ export function startApiServer({
         return;
       }
       if (request.method === "GET" && pathname === "/api/status") {
-        sendJson(response, 200, status());
+        const baseId = await resolveBaseId(request);
+        sendJson(response, 200, await status(baseId));
         return;
       }
       if (request.method === "GET" && pathname === "/status") {
-        sendJson(response, 200, status());
+        const baseId = await resolveBaseId(request);
+        sendJson(response, 200, await status(baseId));
         return;
       }
       if (request.method === "GET" && pathname === "/api/context") {
+        const baseId = await resolveBaseId(request);
         sendJson(response, 200, {
-          context: (await contextStore.load()) ?? null,
+          context: (await contextStore.loadScoped(baseId, {
+            migrateLegacy: true,
+          })) ?? null,
         });
         return;
       }
@@ -255,21 +285,15 @@ export function startApiServer({
       }
       if (request.method === "POST" && pathname === "/api/context") {
         const body = await readJsonBody(request);
-        const previousContext = await contextStore.load();
-        const contextChanged =
-          !previousContext ||
-          previousContext.baseId !== body.baseId ||
-          previousContext.tableId !== body.tableId;
-        if (contextChanged && status().running) {
+        const baseId = await resolveBaseId(request, body.baseId);
+        if ((await status(baseId)).running) {
           const error = new Error("Cannot change Bitable while a sync is running");
           error.name = "SyncBusyError";
           error.statusCode = 409;
           throw error;
         }
         const context = await contextStore.save(body);
-        if (contextChanged) {
-          await onContextChanged?.(context);
-        }
+        await onContextChanged?.(context);
         logger?.info("Bitable context registered by plugin", {
           baseName: context.baseName,
           tableName: context.tableName,
@@ -279,24 +303,33 @@ export function startApiServer({
         return;
       }
       if (request.method === "GET" && pathname === "/api/fields") {
-        sendJson(response, 200, await inspectFields());
+        const baseId = await resolveBaseId(request, undefined, {
+          requireExplicit: true,
+        });
+        sendJson(response, 200, await inspectFields(baseId));
         return;
       }
       if (request.method === "GET" && pathname === "/api/partitions") {
-        sendJson(response, 200, await partitionPlan());
+        const baseId = await resolveBaseId(request, undefined, {
+          requireExplicit: true,
+        });
+        sendJson(response, 200, await partitionPlan(baseId));
         return;
       }
       if (request.method === "POST" && pathname === "/api/sync") {
         const body = await readJsonBody(request);
+        const baseId = await resolveBaseId(request, undefined, {
+          requireExplicit: true,
+        });
         if (body.background === true) {
-          if (status().running) {
+          if ((await status(baseId)).running) {
             const error = new Error("A sync is already running");
             error.name = "SyncBusyError";
             error.statusCode = 409;
             throw error;
           }
-          const operation = execute({ dryRun: body.dryRun === true });
-          const startedAt = status().lastStartedAt;
+          const operation = execute(baseId, { dryRun: body.dryRun === true });
+          const startedAt = (await status(baseId)).lastStartedAt;
           sendJson(response, 202, {
             ok: true,
             accepted: true,
@@ -307,11 +340,13 @@ export function startApiServer({
           });
           return;
         }
-        const result = await execute({ dryRun: body.dryRun === true });
+        const result = await execute(baseId, { dryRun: body.dryRun === true });
         sendJson(response, 200, { ok: true, result });
         return;
       }
       if (request.method === "GET" && pathname === "/api/config") {
+        const baseId = await resolveBaseId(request);
+        const config = await getConfig(baseId);
         sendJson(response, 200, {
           keyField: config.feishu.keyField,
           mapping: config.mapping,
@@ -322,6 +357,8 @@ export function startApiServer({
         return;
       }
       if (request.method === "GET" && pathname === "/api/settings") {
+        const baseId = await resolveBaseId(request);
+        const config = await getConfig(baseId);
         sendJson(response, 200, {
           configured: Boolean(config.feishu.appId && config.feishu.appSecret),
           settings: redactSettings(config),
@@ -330,8 +367,10 @@ export function startApiServer({
       }
       if (request.method === "POST" && pathname === "/api/settings") {
         const body = await readJsonBody(request);
-        const saved = await saveSettings(body);
-        await onSettingsSaved(saved);
+        const baseId = await resolveBaseId(request, undefined, {
+          requireExplicit: true,
+        });
+        const saved = await saveSettings(baseId, body);
         sendJson(response, 200, {
           ok: true,
           configured: Boolean(saved.feishu.appId && saved.feishu.appSecret),
@@ -340,9 +379,12 @@ export function startApiServer({
         return;
       }
       if (request.method === "POST" && pathname === "/api/validate") {
+        const baseId = await resolveBaseId(request, undefined, {
+          requireExplicit: true,
+        });
         sendJson(response, 200, {
           ok: true,
-          result: await validateSettings(),
+          result: await validateSettings(baseId),
         });
         return;
       }

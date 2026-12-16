@@ -49,3 +49,31 @@ test("rejects a sync before the plugin registers a table", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("stores independent table contexts for each Bitable Base", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "feishu-context-test-"));
+  try {
+    const store = new TableContextStore(directory);
+    await store.save({
+      baseId: "base-a",
+      tableId: "table-a",
+      baseName: "A",
+      tableName: "A表",
+      fields: [],
+    });
+    await store.save({
+      baseId: "base-b",
+      tableId: "table-b",
+      baseName: "B",
+      tableName: "B表",
+      fields: [],
+    });
+
+    const reloaded = new TableContextStore(directory);
+    assert.equal((await reloaded.loadScoped("base-a")).tableId, "table-a");
+    assert.equal((await reloaded.loadScoped("base-b")).tableId, "table-b");
+    assert.equal(await reloaded.loadScoped("base-c"), null);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
