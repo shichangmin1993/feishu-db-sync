@@ -272,6 +272,15 @@ async function api(path, options = {}) {
     throw error;
   }
   const text = await response.text();
+  const contentType = response.headers.get("content-type") ?? "";
+  if (
+    contentType.includes("text/html") ||
+    /^\s*<!doctype html/i.test(text)
+  ) {
+    throw new Error(
+      "公网隧道暂时无法连接本地服务，请稍后点击“刷新”重试。",
+    );
+  }
   let body = {};
   try {
     body = text ? JSON.parse(text) : {};
